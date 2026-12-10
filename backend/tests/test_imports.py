@@ -29,6 +29,7 @@ def test_meta_lists_the_school_years(client):
     assert meta["actualYears"] == [2026] and meta["baseYear"] == 2026
     assert meta["projectionYears"] == [2027, 2028, 2029, 2030]
     assert {s["kind"] for s in meta["sources"]} == {"school_data", "catchment", "flow_rates", "teachers"}
+    assert meta["ratesYear"] == "2023/24"  # the header's data line names the rates' school year
 
 
 def test_year_parameter(client):

@@ -151,7 +151,7 @@ class Store:
                               "built": when.date().isoformat() if when else None, "teachers": t, "teachers_year": t_year}
             data = D.current(roster, **year_inputs[y])
             meta = {**data["meta"], "actualYears": years, "baseYear": horizon.base,
-                    "projectionYears": horizon.future, "sources": sources}
+                    "projectionYears": horizon.future, "sources": sources, "ratesYear": rates.school_year}
             payloads.update({f"meta/{y}": Payload.of(meta), f"school-levels/{y}": Payload.of(data["school_levels"]),
                              f"grades/{y}": Payload.of(data["grades"]), f"combos/{y}": Payload.of(data["combos"])})
         snap = Snapshot(rosters, horizon, base, catchment, rates, payloads, config["population"], sources, time.time(),
