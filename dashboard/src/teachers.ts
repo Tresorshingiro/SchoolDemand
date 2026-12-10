@@ -7,7 +7,13 @@
  */
 import { ALL_LEVELS, bySchool, type SchoolLevel } from './data';
 
-export const teacherKey = (c: number, l: number) => `${c}|${l}`;
+/**
+ * MINEDUC's pupils-per-teacher norm per level key (NUR, PRI ...), drawn as a line on the teacher charts. Empty until
+ * MINEDUC confirms the agreed ratios: a level without one shows no line.
+ */
+export const PTR_NORMS: Record<string, number> = {};
+
+export const teacherKey =(c: number, l: number) => `${c}|${l}`;
 
 /** Teachers of each school x level of an actual year's rows. */
 export function teacherMap(rows: SchoolLevel[]): Map<string, number | null> {

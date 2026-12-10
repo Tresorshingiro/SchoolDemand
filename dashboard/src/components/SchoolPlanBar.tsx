@@ -117,9 +117,8 @@ export default function SchoolPlanBar({ c, meta }: { c: SchoolPlanControls; meta
         </ul>
       )}
       <p className="mt-2 text-xs text-muted">
-        Use <b>+ Plan a new school</b> on the map, then click where it would be built. A new school takes the extra students
-        of the crowded schools of its level within walking distance, every year from its opening year, up to its own
-        classrooms. Switch <b>Off</b> to see the projection without the new schools.
+        Click <b>+ Plan a new school</b> on the map, then the place to build it. From its opening year it takes the pupils
+        that crowded schools nearby (within walking distance) have no room for. <b>Off</b> hides the new schools.
       </p>
       {c.archived && (
         <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-ink2" role="status">

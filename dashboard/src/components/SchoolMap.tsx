@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import esriConfig from '@arcgis/core/config';
 import { version as arcgisVersion } from '@arcgis/core/kernel';
@@ -31,6 +31,11 @@ import { COLORS, GAP_CLASSES, STATUS_COLORS, type Mode } from '../theme';
 import { onBeforePrint, usePrinting } from '../print';
 import { API_URL } from '../api';
 import type { PlannedOut } from '../newSchools';
+import { composeImage, loadImage } from '../exportImage';
+import { ExportScopeContext } from './chartExport';
+import ExportMenu from './ExportMenu';
+
+const MAP_TITLE = 'Schools by classroom gap';
 
 // Same setup as BTS ecofleet-web: with Vite, @arcgis/core must fetch its assets from the CDN.
 esriConfig.assetsPath = `https://js.arcgis.com/${arcgisVersion}/@arcgis/core/assets`;
@@ -374,6 +379,7 @@ export default function SchoolMap({ rows, mode, selected, onSelect, district = '
   const [error, setError] = useState<string | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
   const [basemapName, setBasemapName] = useState('');
+  const exportScope = useContext(ExportScopeContext); // level, area and year, under an exported picture's title
   const kind: BasemapKind = 'satellite';
   const [clustered, setClustered] = useState(true);
   const [showDistricts, setShowDistricts] = useState(true);
@@ -777,6 +783,35 @@ export default function SchoolMap({ rows, mode, selected, onSelect, district = '
       return next;
     });
 
+  // The map as an image: what it shows now, at twice its size, with the gap legend (only the classes on the map)
+  const makeMapImage = async () => {
+    const view = viewRef.current;
+    if (!view || !ready) throw new Error('The map is still loading');
+    await pendingRef.current;
+    await reactiveUtils.whenOnce(() => !view.updating);
+    const shot = await view.takeScreenshot({
+      format: 'png', width: Math.round(view.width * 2), height: Math.round(view.height * 2),
+    });
+    const picture = await loadImage(shot.dataUrl);
+    const items = GAP_CLASSES
+      .filter((g) => !hidden.has(g.label) && (classCount.get(g.label) ?? 0) > 0)
+      .map((g) => ({ color: g[dotMode], label: `${g.label} (${fmt(classCount.get(g.label) ?? 0)})`, shape: 'dot' as const }));
+    const planned = planning?.planned.length ?? 0;
+    const note = [
+      clustered ? 'Circles group nearby schools: colour = their average gap, number = schools.' : 'Dot size = students.',
+      showDistricts || showSectors ? `Boundaries: ${[showDistricts && 'districts', showSectors && 'sectors'].filter(Boolean).join(' and ')} (RSA GeoHub).` : '',
+      planned ? `${planned} planned school${planned > 1 ? 's' : ''}; walking distance: Esri Rwanda road network, © OpenStreetMap contributors.` : '',
+      `Basemap: ${basemapName || 'Esri'}.`,
+    ].filter(Boolean).join(' ');
+    return composeImage({
+      title: MAP_TITLE,
+      subtitle: `${fmt(shown)} of ${fmt(mapped)} schools shown`,
+      scope: exportScope,
+      images: [{ image: picture, width: view.width, height: view.height }],
+      legend: { title: 'Classroom gap (rooms available − rooms required), schools', items, note },
+    });
+  };
+
   const panel = 'rounded-lg border border-line bg-surface shadow-lg';
   return (
     <div className="print-map-body relative h-full min-h-[480px] overflow-hidden">
@@ -819,18 +854,21 @@ export default function SchoolMap({ rows, mode, selected, onSelect, district = '
         </div>
       )}
 
-      {/* Top right: plan a new school, and its form */}
-      {ready && planning && (
+      {/* Top right: export the map as an image; plan a new school, and its form */}
+      {ready && (
         <div className="absolute right-3 top-3 z-10 flex w-[290px] flex-col items-end gap-2 print:hidden">
-          {planning.available ? (
-            <button type="button" aria-pressed={planning.placing} onClick={() => planning.onPlacing(!planning.placing)}
-              className={`${panel} px-3 py-1.5 text-xs font-semibold ${planning.placing ? 'border-accent bg-accent text-white' : 'text-ink hover:text-accent'}`}>
-              {planning.placing ? 'Click on the map… (Esc to cancel)' : '+ Plan a new school'}
-            </button>
-          ) : (
-            <div className={`${panel} px-3 py-1.5 text-xs text-muted`}>Planning new schools is unavailable: walking distance is not set up.</div>
-          )}
-          {planning.form && <div className={`${panel} max-h-[520px] w-full overflow-y-auto`}>{planning.form}</div>}
+          <div className="flex items-start gap-2">
+            <ExportMenu variant="map" title={MAP_TITLE} make={makeMapImage} />
+            {planning && (planning.available ? (
+              <button type="button" aria-pressed={planning.placing} onClick={() => planning.onPlacing(!planning.placing)}
+                className={`${panel} px-3 py-1.5 text-xs font-semibold ${planning.placing ? 'border-accent bg-accent text-white' : 'text-ink hover:text-accent'}`}>
+                {planning.placing ? 'Click on the map… (Esc to cancel)' : '+ Plan a new school'}
+              </button>
+            ) : (
+              <div className={`${panel} px-3 py-1.5 text-xs text-muted`}>Planning new schools is unavailable: walking distance is not set up.</div>
+            ))}
+          </div>
+          {planning?.form && <div className={`${panel} max-h-[520px] w-full overflow-y-auto`}>{planning.form}</div>}
         </div>
       )}
       {ready && (planning?.planned.length ?? 0) > 0 && (

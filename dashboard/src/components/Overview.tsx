@@ -1,4 +1,7 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { stripClicks } from '../exportImage';
+import { ChartExportContext, ExportScopeContext, chartsCanvas, type Registered } from './chartExport';
+import ExportMenu from './ExportMenu';
 import {
   ALL_LEVELS, applyFilters, bySchool, fmt, fmtGap, gradeTotals, gradesByArea, levelOf, pct, provinceOf, totals, totalsBy,
   type Dataset, type Filters, type Level, type Totals,
@@ -10,15 +13,48 @@ import SchoolTable from './SchoolTable';
 import SchoolPanel from './SchoolPanel';
 import SchoolSearch from './SchoolSearch';
 import {
-  CompareBars, CrowdingByArea, DoubleShiftByArea, GapHistogram, GradeChart, GradeLegend, ShortageByArea, StackedGradesByArea, StatusSplit, dsName,
+  CompareBars, CompareTable, CrowdingByArea, DoubleShiftByArea, GapHistogram, GradeChart, GradeLegend, ShortageByArea,
+  StackedGradesByArea, StatusSplit, dsName,
 } from './Charts';
 
 export const PRE_PRIMARY = 0; // the level shown first (index into meta.levels)
-const TOP_SCHOOLS = 50; // schools in the largest-schools chart
+const TOP_SCHOOLS = 50; // schools in the largest-schools chart ("Show all")
+export const TOP = 10; // rows a ranking chart shows until "Show all"
+
+/** "Show all 30" / "Top 10" switch of a ranking chart (nothing when every row already shows). */
+export function ShowAll({ total, open, onToggle, limit = TOP }: { total: number; open: boolean; onToggle: () => void; limit?: number }) {
+  if (total <= limit) return null;
+  return (
+    <button type="button" onClick={onToggle} aria-expanded={open}
+      className="shrink-0 rounded-md border border-line px-2.5 py-1 text-xs text-ink2 hover:text-ink print:hidden">
+      {open ? `Top ${limit}` : `Show all ${total}`}
+    </button>
+  );
+}
+
+/** One line naming the areas a ranking leaves out because their value is zero. */
+function ZeroNote({ names, text }: { names: string[]; text: string }) {
+  if (!names.length) return null;
+  return (
+    <p className="px-4 pb-3 text-xs text-muted">
+      <span className="text-ink2">{text} ({names.length}):</span> {names.join(', ')}
+    </p>
+  );
+}
 
 export function Card({ title, sub, children, className = '', aside }: {
   title: string; sub?: string; children: ReactNode; className?: string; aside?: ReactNode;
 }) {
+  // The charts inside register themselves, so the card can offer them as one picture with its title
+  const [charts, setCharts] = useState<ReadonlyMap<object, Registered>>(new Map());
+  const register = useCallback((key: object, entry: Registered | null) => setCharts((m) => {
+    if (m.get(key) === entry || (!entry && !m.has(key))) return m;
+    const next = new Map(m);
+    if (entry) next.set(key, entry);
+    else next.delete(key);
+    return next;
+  }), []);
+  const scope = useContext(ExportScopeContext);
   return (
     <section className={`card ${className}`}>
       <header className="flex flex-wrap items-start gap-2 px-4 pb-2 pt-4">
@@ -27,8 +63,11 @@ export function Card({ title, sub, children, className = '', aside }: {
           {sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}
         </div>
         {aside}
+        {charts.size > 0 && (
+          <ExportMenu title={title} make={() => chartsCanvas([...charts.values()], title, stripClicks(sub), scope)} />
+        )}
       </header>
-      {children}
+      <ChartExportContext.Provider value={register}>{children}</ChartExportContext.Provider>
     </section>
   );
 }
@@ -151,6 +190,15 @@ export default function Overview({
   const [filters, setFilters] = useState<Filters>({ level: PRE_PRIMARY, district: '', sector: '', school: null });
   const [selected, setSelected] = useState<number | null>(null);
   const printing = usePrinting();
+  // Ranking charts opened with "Show all" (the printed report shows every row)
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const isOpen = (k: string) => printing || opened.has(k);
+  const toggle = (k: string) => setOpened((s) => {
+    const next = new Set(s);
+    if (!next.delete(k)) next.add(k);
+    return next;
+  });
+  const limitOf = (k: string, limit = TOP) => (isOpen(k) ? undefined : limit);
 
   // "All levels": one row per school, its levels added together
   const allRows = useMemo(() => bySchool(data.schools), [data]);
@@ -238,6 +286,12 @@ export default function Overview({
   };
   const pickedSchool = filters.school === null ? undefined : data.schools.find((r) => r.c === filters.school);
   const gaps = useMemo(() => rows.map((r) => r.gap), [rows]);
+  // Rankings leave out the areas at zero and name them in one line instead
+  const shortAreas = useMemo(() => byArea.filter(([, x]) => x.short > 0), [byArea]);
+  const noShort = useMemo(() => byArea.filter(([, x]) => x.short === 0).map(([n]) => n).sort(), [byArea]);
+  const dsAreas = useMemo(() => byArea.filter(([, x]) => x.doubleShift > 0), [byArea]);
+  const noDs = useMemo(() => byArea.filter(([, x]) => x.doubleShift === 0).map(([n]) => n).sort(), [byArea]);
+  const pickedArea = filters.district ? filters.sector || undefined : undefined; // the sector picked: outlined
 
   const { meta } = data;
   const level = levelOf(meta, filters.level);
@@ -246,6 +300,8 @@ export default function Overview({
   const scope = [pickedSchool?.n, filters.sector && `${filters.sector} sector`, filters.district && `${filters.district} district`]
     .filter(Boolean).join(', ') || 'All districts';
   const reportScope = scopePrefix ?? `${meta.built.slice(0, 4)} actual`;
+  // Under the title of an exported chart or map: what it shows
+  const exportScope = `${level.label} · ${scope} · ${reportScope} · ${level.capacity} students per room`;
   const reportFile = ['Classroom_Sufficiency', level.label, pickedSchool?.n || filters.sector || filters.district || 'Rwanda', reportScope]
     .join(' - ').replace(/[·:]/g, '').replace(/\s+/g, ' ').trim();
   const pickHint = filters.district ? 'Click a bar to filter to that sector.' : 'Click a bar to filter to that district.';
@@ -319,6 +375,7 @@ export default function Overview({
         </div>
       </div>
 
+      <ExportScopeContext.Provider value={exportScope}>
       <main className="mx-auto max-w-[1400px] space-y-4 px-4 py-4 sm:px-6">
         {/* Report heading, shown only on paper */}
         <div className="hidden border-b border-line pb-3 print:block">
@@ -342,10 +399,18 @@ export default function Overview({
               <div className="px-4 pb-2"><StatusSplit t={t} mode={mode} /></div>
               <div className="px-2 pb-2"><GapHistogram gaps={gaps} mode={mode} /></div>
             </Card>
-            <Card title={`Classrooms short by ${areaLabel}`} sub={pickHint} className="flex-1">
-              <div className="print-expand max-h-[300px] overflow-y-auto px-2 pb-2">
-                <ShortageByArea data={byArea} mode={mode} areaLabel={areaLabel} onPick={pickArea} />
-              </div>
+            <Card title={`Classrooms short by ${areaLabel}`} className="flex-1"
+              sub={`${isOpen('short') || shortAreas.length <= TOP ? 'Largest first' : `The ${TOP} largest`}. ${pickHint}`}
+              aside={<ShowAll total={shortAreas.length} open={isOpen('short')} onToggle={() => toggle('short')} />}>
+              {shortAreas.length ? (
+                <div className="px-2 pb-2">
+                  <ShortageByArea data={shortAreas} mode={mode} areaLabel={areaLabel} onPick={pickArea}
+                    limit={limitOf('short')} highlight={pickedArea} />
+                </div>
+              ) : (
+                <p className="px-4 pb-3 text-sm text-muted">No classrooms short in any {areaLabel}.</p>
+              )}
+              {shortAreas.length > 0 && <ZeroNote names={noShort} text={`No shortage`} />}
             </Card>
           </div>
         </div>
@@ -357,26 +422,40 @@ export default function Overview({
           sub={`${level.label} by ${areaLabel}${filters.district ? ` · ${filters.district} district` : ''}`} />
         <div className="print-cols-2 grid gap-4 lg:grid-cols-2">
           <Card title={`Students by ${areaLabel} and grade`}
-            sub={`Largest first. ${pickHint}`} aside={<GradeLegend grades={level.grades} mode={mode} />}>
-            <div className="print-expand max-h-[440px] overflow-y-auto px-2 pb-2">
+            sub={`${isOpen('students') || areaGrades.length <= TOP ? 'Largest first' : `The ${TOP} largest`}. ${pickHint}`}
+            aside={<>
+              <GradeLegend grades={level.grades} mode={mode} />
+              <ShowAll total={areaGrades.length} open={isOpen('students')} onToggle={() => toggle('students')} />
+            </>}>
+            <div className="px-2 pb-2">
               <StackedGradesByArea data={areaGrades} grades={level.grades} measure="students" mode={mode} areaLabel={areaLabel}
-                onPick={pickArea} />
+                onPick={pickArea} limit={limitOf('students')} highlight={pickedArea} />
             </div>
           </Card>
           <Card title={`Students per room by ${areaLabel}`}
-            sub={`Students ÷ rooms available. Red: more than the ${level.capacity} a room seats. Most crowded first. ${pickHint}`}>
-            <div className="print-expand max-h-[440px] overflow-y-auto px-2 pb-2">
-              <CrowdingByArea data={byArea} capacity={level.capacity} mode={mode} areaLabel={areaLabel} onPick={pickArea} />
+            sub={`Students ÷ rooms available. Red: more than the ${level.capacity} a room seats. ${
+              isOpen('crowding') || byArea.length <= TOP ? 'Most crowded first' : `The ${TOP} most crowded`}. ${pickHint}`}
+            aside={<ShowAll total={byArea.length} open={isOpen('crowding')} onToggle={() => toggle('crowding')} />}>
+            <div className="px-2 pb-2">
+              <CrowdingByArea data={byArea} capacity={level.capacity} mode={mode} areaLabel={areaLabel} onPick={pickArea}
+                limit={limitOf('crowding')} highlight={pickedArea} />
             </div>
           </Card>
         </div>
-        <Card title={`Largest ${topSchools.length === TOP_SCHOOLS ? TOP_SCHOOLS : topSchools.length} schools by students and grade`}
+        <Card title={`Largest ${isOpen('schools') ? topSchools.length : Math.min(TOP, topSchools.length)} schools by students and grade`}
           sub={`${level.label} · ${scope}. Largest first. Click a bar for the school's details.`}
-          aside={<GradeLegend grades={level.grades} mode={mode} />}>
-          <div className="print-expand max-h-[440px] overflow-y-auto px-2 pb-2">
+          aside={<>
+            <GradeLegend grades={level.grades} mode={mode} />
+            <ShowAll total={topSchools.length} open={isOpen('schools')} onToggle={() => toggle('schools')} />
+          </>}>
+          <div className="px-2 pb-2">
             <StackedGradesByArea data={topSchools} grades={level.grades} measure="students" mode={mode} areaLabel="school"
-              labelOf={schoolLabel} onPick={pickSchool} pickText="Click for the school's details" />
+              labelOf={schoolLabel} onPick={pickSchool} pickText="Click for the school's details"
+              limit={limitOf('schools')} highlight={filters.school === null ? undefined : String(filters.school)} />
           </div>
+          {topSchools.length === TOP_SCHOOLS && isOpen('schools') && (
+            <p className="px-4 pb-3 text-xs text-muted">The {TOP_SCHOOLS} largest; the school table below lists every school.</p>
+          )}
         </Card>
 
         {/* ---------------------------------------------------------------- classrooms shortage */}
@@ -387,26 +466,48 @@ export default function Overview({
 
         <div className="print-cols-3 grid gap-4 lg:grid-cols-3">
           <Card title={`Rooms available vs required by ${filters.district ? 'sector' : 'province'}`}
-            sub={filters.district ? 'Sectors with the largest shortage first. Click a bar to filter.' : `Every district of each province, ${level.label.toLowerCase()}.`}>
-            <div className="print-expand max-h-[320px] overflow-y-auto px-2 pb-3">
-              <CompareBars data={compare} mode={mode} fullDay={rule} horizontal
-                label={`Rooms available versus required by ${filters.district ? 'sector' : 'province'}`}
-                onPick={filters.district ? pickArea : undefined} />
-            </div>
+            sub={filters.district
+              ? `${isOpen('compare') || compare.length <= TOP ? 'Sectors' : `The ${TOP} sectors`} with the largest shortage first. Click a bar to filter.`
+              : `Every district of each province, ${level.label.toLowerCase()}.`}
+            aside={filters.district
+              ? <ShowAll total={compare.length} open={isOpen('compare')} onToggle={() => toggle('compare')} /> : undefined}>
+            {(() => {
+              const shown = filters.district && !isOpen('compare') ? compare.slice(0, TOP) : compare;
+              return (
+                <div className="space-y-2 px-2 pb-3">
+                  <CompareBars data={shown} mode={mode} fullDay={rule} horizontal highlight={pickedArea}
+                    label={`Rooms available versus required by ${filters.district ? 'sector' : 'province'}`}
+                    onPick={filters.district ? pickArea : undefined} />
+                  <CompareTable data={shown} highlight={pickedArea} nameLabel={filters.district ? 'Sector' : 'Province'}
+                    total={!filters.district || isOpen('compare') || compare.length <= TOP} />
+                </div>
+              );
+            })()}
           </Card>
           <Card title="Rooms available vs required, by grade" sub={notes.gradeChart}>
-            <div className="px-2 pb-3"><GradeChart data={grades} mode={mode} fullDay={rule} /></div>
+            <div className="space-y-2 px-2 pb-3">
+              <GradeChart data={grades} mode={mode} fullDay={rule} />
+              <CompareTable data={grades.map((g) => ({ ...g, name: g.grade }))} nameLabel="Grade" />
+            </div>
           </Card>
           <Card title={rule === null ? `Double shift or no room by ${areaLabel}`
             : rule ? `Class streams without a room by ${areaLabel}` : `Double-shift share by ${areaLabel}`}
-            sub={rule === null
+            sub={`${rule === null
               ? 'Pre-Primary and Primary streams sharing a room (double shift), and streams of the full-day levels without a room of their own.'
               : rule
                 ? 'Full-day level: no double shift, so a class stream that shares a room has no room of its own.'
-                : 'Class streams that share their room with another stream.'}>
-            <div className="print-expand max-h-[320px] overflow-y-auto px-2 pb-2">
-              <DoubleShiftByArea data={byArea} mode={mode} areaLabel={areaLabel} fullDay={rule} />
-            </div>
+                : 'Class streams that share their room with another stream.'} ${
+              isOpen('ds') || dsAreas.length <= TOP ? 'Highest first' : `The ${TOP} highest`}.`}
+            aside={<ShowAll total={dsAreas.length} open={isOpen('ds')} onToggle={() => toggle('ds')} />}>
+            {dsAreas.length ? (
+              <div className="px-2 pb-2">
+                <DoubleShiftByArea data={dsAreas} mode={mode} areaLabel={areaLabel} fullDay={rule} onPick={pickArea}
+                  limit={limitOf('ds')} highlight={pickedArea} />
+              </div>
+            ) : (
+              <p className="px-4 pb-3 text-sm text-muted">None in any {areaLabel}.</p>
+            )}
+            {dsAreas.length > 0 && <ZeroNote names={noDs} text="None" />}
           </Card>
         </div>
 
@@ -420,6 +521,7 @@ export default function Overview({
 
         {footer ? <footer className="space-y-1 pb-8 pt-2 text-xs text-muted">{footer(level.capacity)}</footer> : <div className="pb-4" />}
       </main>
+      </ExportScopeContext.Provider>
 
       {selected !== null && !printing && (
         <SchoolPanel code={selected} data={data} mode={mode} onClose={closePanel} context={panelContext} />

@@ -1,14 +1,22 @@
 /** Header and footer of the public pages (legal), and the logo. */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ThemeToggle } from '../theme';
+import { ThemeToggle, useTheme } from '../theme';
 import { portal } from './content';
-import appIcon from './assets/app-icon.png';
+import rsaLogo from './assets/rsa-logo.png';
+import rsaLogoDark from './assets/rsa-logo-dark.png';
 
+/**
+ * The Rwanda Space Agency's logo with its name, `size` × 1.5 pixels high: the colour logo on the light theme, RSA's
+ * white logo on the dark one. (The browser tab shows only the round mark, public/favicon.png: the name cannot be read
+ * that small.)
+ */
 export function LogoMark({ size = 48 }: { size?: number }) {
+  const { mode } = useTheme();
+  const height = Math.round(size * 1.5);
   return (
-    <img className="logo-mark" src={appIcon} alt="" aria-hidden="true" width={size} height={size}
-      style={{ width: size, height: size, borderRadius: Math.round(size * 0.33), objectFit: 'cover', display: 'block' }} />
+    <img className="logo-mark" src={mode === 'dark' ? rsaLogoDark : rsaLogo} alt="Rwanda Space Agency"
+      title="Rwanda Space Agency (RSA)" height={height} style={{ height, width: 'auto', display: 'block' }} />
   );
 }
 

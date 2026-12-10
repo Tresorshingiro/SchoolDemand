@@ -376,25 +376,22 @@ export function FedEntrants({ base, grade, source, targets, sameSchool = false, 
         </div>
       </div>
       <p className="mt-2 text-xs text-muted">
-        * {grade} students enrolled in {base.baseYear}; the year columns are new {grade} students.{' '}
+        * Enrolled in {base.baseYear}; later years are new {grade} students.{' '}
         {school
           ? <>Showing {school.name} only — remove the school filter to see its district. </>
           : districts.length === 1 && <>Showing {district} only — clear the district filter to see all districts. </>}
         {sameSchool ? (
           <>
-            New {grade} = the {source} of the year before: each school's {source} moves up to its own {grade}; the {source} of
-            schools without {grade} (stand-alone nurseries) is shared to the primary schools of their sector in proportion to
-            their {grade} in {base.baseYear}. Children who did not attend pre-primary are not added. It follows from the N1
-            plan and the cohorts, so it is not edited here.
+            They are each school's {source} pupils promoted the year before (nurseries without primary send theirs to the
+            primary schools of their sector).
           </>
         ) : (
           <>
-            New {grade} = every {source} student of the district the year before
-            {split ? <>, times the district's {base.baseYear} share of {targets.join(' / ')} students that are in {grade}</> : ''}.
-            Shared to the district's schools in proportion to their {grade} in {base.baseYear}. It follows from the N1 plan and
-            the cohorts, so it is not edited here.
+            They are the district's {source} students promoted the year before
+            {split ? <>, the share that went to {grade} in {base.baseYear} (the rest go to {targets.filter((t) => t !== grade).join(' / ')})</> : ''}.
           </>
-        )}
+        )}{' '}
+        They follow from the N1 plan, so they are not edited here.
       </p>
     </div>
   );

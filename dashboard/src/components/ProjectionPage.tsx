@@ -24,7 +24,7 @@ import SchoolPlanBar, { type SchoolPlanControls } from './SchoolPlanBar';
 import TeachersSection from './TeachersSection';
 import AssumptionControls from './AssumptionControls';
 import { teacherMap, withTeachers } from '../teachers';
-import { CatchmentDemandChart, CohortChart, CompareBars, YearTrend, type SchoolDemand } from './Charts';
+import { CatchmentDemandChart, CohortChart, CompareBars, CompareTable, YearTrend, dsName, type SchoolDemand } from './Charts';
 
 // The plan on screen (with unsaved edits) and the saved scenario it came from, remembered in this browser.
 // v4: plans are shared through the database (scenarios); the browser only remembers where you were.
@@ -609,6 +609,10 @@ export default function ProjectionPage({ current, mode }: { current: Dataset; mo
       return d ? [{ year: y, ...levelTotals(d.schools, level, codes) }] : [];
     });
   const years = base.years.slice(1);
+  // How the year charts tell actual from projected years: "Actual 2026 · Projected 2027–2030 (hatched) · ..."
+  const actualYears = [...pastYears, base.baseYear];
+  const yearKey = `Actual ${actualYears.length > 1 ? `${actualYears[0]}–` : ''}${base.baseYear} · Projected ${years[0]}–${
+    years[years.length - 1]} (hatched) · outlined: ${year}`;
   const triedLabel = assumptionsLabel(applied);
   const tried = triedLabel ? ` · ${triedLabel}` : '';
   // Where the new students of an entry grade come from: a district pool (P6 -> S1) or the same school (N3 -> P1)
@@ -630,8 +634,8 @@ export default function ProjectionPage({ current, mode }: { current: Dataset; mo
       data={shown}
       mode={mode}
       showLevels
-      scopePrefix={`${year}${isActual ? ' actual' : ' projected'} · Intake: ${presetLabel}${tried}`}
-      panelContext={`${isActual ? 'Actual' : 'Projected'} ${year} · Intake: ${presetLabel}${tried}`}
+      scopePrefix={isActual ? `${year} actual` : `${year} projected · N1 plan: ${presetLabel}${tried}`}
+      panelContext={`${isActual ? 'Actual' : 'Projected'} ${year} · N1 plan: ${presetLabel}${tried}`}
       reportNote={assumptionsReport(applied)}
       notes={{
         available: isActual ? `${year} rooms` : `${base.baseYear} rooms, no new construction`,
@@ -646,7 +650,13 @@ export default function ProjectionPage({ current, mode }: { current: Dataset; mo
           )}
           {runError && !computing && <span className="text-xs text-[var(--deficit)]" role="alert">{runError}</span>}
           {walkingError && !computing && <span className="text-xs text-[var(--deficit)]" role="alert">{walkingError}</span>}
-          <span className="hidden text-xs text-muted sm:inline">Intake: {presetLabel}{tried}</span>
+          {/* Only a plan other than the default changes the figures: then say which (the N1 intake plan card has the rest) */}
+          {presetLabel !== base.defaultLabel && (
+            <span className="hidden cursor-help rounded-md bg-[var(--accent-soft)] px-2 py-1 text-xs text-accent sm:inline"
+              title={`The projected figures use the N1 intake plan "${presetLabel}", not the default (${base.defaultLabel}: the children aged 3 in each pre-primary school's catchment area). Change it in the N1 intake plan below.`}>
+              N1 plan: {presetLabel}
+            </span>
+          )}
           <AssumptionControls value={assumptions} onChange={setAssumptions} />
           <label className="flex items-center gap-2 text-sm text-ink2">
             Year
@@ -671,7 +681,8 @@ export default function ProjectionPage({ current, mode }: { current: Dataset; mo
                 mode={mode} onPick={pickSchool} />
             )}
             <TeachersSection byYear={teacherYears} year={year} baseYear={base.baseYear}
-              actualYears={[...pastYears, base.baseYear]} level={filters.level} district={filters.district}
+              actualYears={actualYears} level={filters.level} district={filters.district}
+              levelKey={filters.level === ALL_LEVELS ? undefined : current.meta.levels[filters.level]?.key}
               codes={codes} mode={mode} onPickSchool={pickSchool} onPickYear={pickYear} />
           </>
         );
@@ -734,7 +745,7 @@ export default function ProjectionPage({ current, mode }: { current: Dataset; mo
               </Card>
             ) : null}
             <Card title="Students by grade and year"
-              sub={`${flowText(applied, base)} The selected year is highlighted; click a column to show that year.`}>
+              sub={`${yearKey}. ${flowText(applied, base)} Click a column to show that year.`}>
               <div className="print-cols-5 grid items-start gap-4 px-2 lg:grid-cols-5">
                 <div className="print-span-3 pb-3 lg:col-span-3">
                   <CohortChart rows={cohort} years={base.years} baseYear={base.baseYear} year={year} mode={mode} onPick={pickYear} />
@@ -760,19 +771,22 @@ export default function ProjectionPage({ current, mode }: { current: Dataset; mo
         const level = base.levels.find((l) => l.level === filters.level);
         const rule = level ? level.fullDay : null; // null: all levels together
         const byYear = [...pastTotals(filters.level, codes), ...yearTotals(result, filters.level, codes)];
+        const yearItems = byYear.map((d) => ({ ...d, name: String(d.year) }));
         return (
           <div className="print-cols-2 grid gap-4 lg:grid-cols-2">
-            <Card title="Classrooms short by year" sub="Classrooms to build if no rooms are added. Click a bar to show that year.">
+            <Card title="Classrooms short by year"
+              sub={`${yearKey}. Classrooms to build if no rooms are added; the line counts ${dsName(rule).toLowerCase()}. Click a bar to show that year.`}>
               <div className="px-2 pb-3">
                 <YearTrend data={byYear} mode={mode} year={year} baseYear={base.baseYear} actual={[...pastYears, base.baseYear]}
                   onPick={pickYear} fullDay={rule} />
               </div>
             </Card>
             <Card title="Rooms available vs required by year"
-              sub={`Rooms stay at the ${base.baseYear} count while the rooms needed follow the students. Click a year to show it.`}>
-              <div className="px-2 pb-3">
-                <CompareBars data={byYear.map((d) => ({ ...d, name: String(d.year) }))} mode={mode} fullDay={rule}
-                  highlight={String(year)} onPick={pickYear} label="Rooms available versus required by year" />
+              sub={`${yearKey}. Rooms stay at the ${base.baseYear} count while the rooms needed follow the students. Click a year to show it.`}>
+              <div className="space-y-2 px-2 pb-3">
+                <CompareBars data={yearItems} mode={mode} fullDay={rule} highlight={String(year)} onPick={pickYear}
+                  projected={(y) => Number(y) > base.baseYear} label="Rooms available versus required by year" />
+                <CompareTable data={yearItems} highlight={String(year)} nameLabel="Year" total={false} />
               </div>
             </Card>
           </div>

@@ -48,6 +48,7 @@ export interface Meta {
   projectionYears: number[]; // the four years after it
   sources: DataSource[]; // the live data files
   teachers: { year: number | null; schools: number }; // school year of the teachers (null = none), schools with data
+  ratesYear?: string; // school year of the repetition and dropout rates the projection applies, e.g. "2023/24"
 }
 
 export interface DataSource {

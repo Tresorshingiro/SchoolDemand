@@ -18,24 +18,7 @@
   --required: #eb6834;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    color-scheme: dark;
-    --page: #0d0d0d;
-    --surface: #1a1a19;
-    --ink: #ffffff;
-    --ink-2: #c3c2b7;
-    --muted: #898781;
-    --line: rgba(255, 255, 255, 0.1);
-    --accent: #3987e5;
-    --accent-soft: rgba(57, 135, 229, 0.16);
-    --deficit: #e66767;
-    --deficit-soft: rgba(230, 103, 103, 0.16);
-    --available: #3987e5;
-    --required: #d95926;
-  }
-}
-
+/* Light by default; dark only when the viewer picks it (theme.tsx) */
 :root[data-theme='dark'] {
   color-scheme: dark;
   --page: #0d0d0d;

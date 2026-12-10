@@ -81,10 +81,7 @@ export const STATUS_COLORS = {
 } as const;
 
 const STORAGE_KEY = 'classroom-dashboard-theme';
-
-function systemMode(): Mode {
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
+const DEFAULT_MODE: Mode = 'light'; // whatever the computer's setting; the viewer can switch to dark
 
 function storedMode(): Mode | null {
   try {
@@ -103,27 +100,17 @@ interface ThemeState {
 const ThemeContext = createContext<ThemeState | null>(null);
 
 /**
- * Theme follows the OS unless the viewer picks one; the choice is stamped on <html data-theme> and shared by every
- * page (landing, sign-in, dashboard). A printed report is always light.
+ * Light theme unless the viewer picks dark (remembered in this browser); the choice is stamped on <html data-theme> and
+ * shared by every page (legal pages, dashboard, admin portal). A printed report is always light.
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [chosen, setMode] = useState<Mode>(() => storedMode() ?? systemMode());
+  const [chosen, setMode] = useState<Mode>(() => storedMode() ?? DEFAULT_MODE);
   const printing = usePrinting();
   const mode: Mode = printing ? 'light' : chosen;
 
   useEffect(() => {
     document.documentElement.dataset.theme = mode;
   }, [mode]);
-
-  useEffect(() => {
-    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
-    if (!mq) return;
-    const onChange = () => {
-      if (!storedMode()) setMode(systemMode());
-    };
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
 
   const toggle = useCallback(() => {
     setMode((m) => {
